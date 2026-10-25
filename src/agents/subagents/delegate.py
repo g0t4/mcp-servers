@@ -171,7 +171,7 @@ async def setup_agent():
     # console.print("mcp_tools", mcp_tools)
     tools = mcp_tools + [update_my_status_tool]  # PRN extend beyond just MCP
 
-    model = ChatLlamaServer(base_url="http://paxy.lan:8014", api_key="foo")
+    model = ChatLlamaServer(base_url="http://paxy.lan:8014/v1", api_key="foo", model="")
     agent = create_agent(
         model,
         checkpointer=InMemorySaver(),
