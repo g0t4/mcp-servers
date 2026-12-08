@@ -55,7 +55,7 @@ class Size:
     def __repr__(self) -> str:
         return f"Size(width={self.width}, height={self.height})"
 
-def _png_size(path: Path):
+def png_size(path: Path) -> Size:
     """Return (width, height) of a PNG by parsing its IHDR chunk."""
     with open(path, "rb") as f:
         header = f.read(33)
@@ -118,11 +118,11 @@ async def screencap(server: Server, arguments: dict) -> list[TextContent | Image
 
         # Always report the path + dimensions so the caller can reference the
         # file (or hand it to another tool) without the image entering context.
-        png_size = _png_size(screenshot_path)
+        size = png_size(screenshot_path)
         contents: list[TextContent | ImageContent] = [
             TextContent(
                 type="text",
-                text=f"Screenshot saved to: {screenshot_path} ({png_size.width}x{png_size.height} px)",
+                text=f"Screenshot saved to: {screenshot_path} ({size.width}x{size.height} px)",
             ),
         ]
 

@@ -5,7 +5,6 @@ Subagents connect to this server (via langchain-mcp-adapters) to gain the
 see the actual screenshot pixels rather than only a file path.
 """
 
-import base64
 import tempfile
 import time
 import asyncio
@@ -18,8 +17,8 @@ from subagents.locate.worker import locate_anything_infer
 from subagents.mcp_logging import LogContext
 
 # Shared with subagents.screencap so the two screencap tools can't drift apart
-# on how big a capture is allowed to get.
-from subagents.screencap import TARGET_HEIGHT
+# on how big a capture is allowed to get, and so both report the same text.
+from subagents.screencap import TARGET_HEIGHT, png_size
 
 _log = LogContext("subagents")
 console = _log.console
@@ -73,7 +72,9 @@ async def screencap(description: str = "", include_image: bool = False) -> list[
             f"sips resize failed ({resize.returncode}): {resize_err.decode('utf-8')}"
         )
 
-    path_text = f"Screenshot saved to: {screenshot_path}"
+    # Same wording as subagents.screencap so both tools answer identically.
+    size = png_size(screenshot_path)
+    path_text = f"Screenshot saved to: {screenshot_path} ({size.width}x{size.height} px)"
     if not include_image:
         return [
             path_text,
