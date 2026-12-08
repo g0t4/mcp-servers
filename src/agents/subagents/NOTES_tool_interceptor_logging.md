@@ -55,3 +55,23 @@ print it in a single write (or serialize blocks with a lock).
 
 In every run the model correctly reported the command output, confirming the
 synthesized text reaches the model (the interceptor's purpose).
+
+## Repro: interceptor removed (answers the TODO in 78955505)
+
+Standalone repro (no changes to the running server): MultiServerMCPClient
+with the `commands` server and NO tool_interceptors, then the raw tool
+output serialized onto the wire and POSTed to the same llama-server:
+
+1. Raw tool output for `run_bash echo ...` is `[]` (an empty list) -- the
+   CallToolResult carries everything in `structuredContent`, and the adapter
+   drops that; it never becomes ToolMessage content.
+2. The ToolMessage serializes to `{"role": "tool", "content": []}`.
+3. llama-server responds:
+   `400 {"error":{"message":"message content must be a string or a sequence
+   of parts","type":"BadRequestError"}}`
+
+So without the interceptor every `commands` tool call kills the subagent on
+the very next model request -- this is the "nil result" failure from 78955505.
+And even against a backend that tolerates `content: []` (e.g. api.openai.com),
+the model would be blind to the output since structuredContent only reaches
+it as an artifact. Verdict: the interceptor is necessary; keep it.
