@@ -15,7 +15,6 @@ from mcp.types import (
     TextContent,
     Tool,
     INVALID_PARAMS,
-    INTERNAL_ERROR,
 )
 from subagents.delegate import *
 from subagents.count import COUNT_TOOL, COUNT_TOOL_NAME, count
@@ -186,7 +185,12 @@ def create_server() -> Server:
             raise McpError(ErrorData(code=INVALID_PARAMS, message=str(error)))
         except Exception as error:
             rich.inspect(error, console=console)
-            raise McpError(ErrorData(code=INTERNAL_ERROR, message=str(error)))
+            # Re-raise unchanged: the lowlevel MCP SDK turns tool execution
+            # failures into a spec-compliant CallToolResult(isError=True) that
+            # clients render for the model. Raising McpError here instead sends
+            # a JSON-RPC error response (no result), which ask-openai.nvim
+            # dropped -- the model saw "nil" instead of the failure.
+            raise
 
     return server
 
