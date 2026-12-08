@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 from langchain.agents import create_agent
+from langchain.agents.middleware import SummarizationMiddleware
 from rich.panel import Panel
 from typing import Callable, Awaitable, Any
 
@@ -43,8 +44,15 @@ DELEGATE_TYPES = "assistant, web-researcher, command-runner, file-finder, test-f
 DEFAULT_RECURSION_LIMIT = 200
 
 RECURSION_LIMIT_DESC = ("LangChain's max messages for the subagent before stopping. Each subagent tool call "
-                        "produces 2 messages (input + output). Leave unset unless the task needs more or "
-                        "fewer than the default (200).")
+                       "produces 2 messages (input + output). Leave unset unless the task needs more or "
+                       "fewer than the default (200).")
+
+# Summarization keeps long-running subagents within the model's context window:
+# once the conversation passes the trigger, older history is replaced by a
+# summary and only the most recent messages are kept. Override the env vars to
+# test with low values (e.g. trigger=600, keep=200 tokens).
+DEFAULT_SUMMARIZATION_TRIGGER_TOKENS = 160_000
+DEFAULT_SUMMARIZATION_KEEP_TOKENS = 24_000
 
 DELEGATE_TOOL = Tool(name=DELEGATE_TOOL_NAME,
                      description="Delegate to a subagent to perform relevent tasks and summarize findings.",
@@ -177,6 +185,13 @@ async def setup_agent():
     agent = create_agent(
         model,
         checkpointer=InMemorySaver(),
+        middleware=[
+            SummarizationMiddleware(
+                model=model,
+                trigger=("tokens", int(os.environ.get("SUBAGENT_SUMMARIZATION_TRIGGER_TOKENS", DEFAULT_SUMMARIZATION_TRIGGER_TOKENS))),
+                keep=("tokens", int(os.environ.get("SUBAGENT_SUMMARIZATION_KEEP_TOKENS", DEFAULT_SUMMARIZATION_KEEP_TOKENS))),
+            ),
+        ],
         # TODO how about limit dir to CWD only? Or pass a dir as an argument in main()
         tools=tools,
     )
