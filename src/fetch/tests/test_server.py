@@ -56,10 +56,11 @@ class TestExtractContentFromHtml:
         assert "<error>" in result
 
     def test_concurrent_extractions_do_not_mix_content(self):
-        """Regression: readabilipy 0.2.0 hardcodes <tmp>/full.html + article.json,
-        so concurrent extractions overwrite each other's files and one page's
-        content can be returned for another page's HTML. Extraction must use
-        unique per-call temp files."""
+        """Regression: readabilipy <=0.2.0 hardcodes <tmp>/full.html +
+        article.json, so concurrent extractions overwrite each other's files
+        and one page's content can be returned for another page's HTML.
+        readabilipy>=0.3.0 uses unique per-call temp files; this test pins
+        the behavior regardless of the dependency version."""
         from concurrent.futures import ThreadPoolExecutor
 
         def page(marker: str) -> str:

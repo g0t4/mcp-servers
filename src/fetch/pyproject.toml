@@ -23,7 +23,10 @@ dependencies = [
     "protego>=0.3.1",
     "pydantic>=2.0.0",
     "pytest>=9.0.2",
-    "readabilipy>=0.2.0",
+    # 0.3.0+ uses unique per-call temp files for the Readability.js subprocess;
+    # <=0.2.0 hardcodes <tmp>/full.html + article.json and races under concurrent
+    # fetches (wrong page content returned for a URL)
+    "readabilipy>=0.3.0",
     "requests>=2.32.3",
     "rich>=15.0.0",
     "yapf>=0.43.0",

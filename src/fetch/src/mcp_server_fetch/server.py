@@ -1,18 +1,7 @@
 from typing import Annotated, Tuple
 
-import json
-import os
-import subprocess
-import tempfile
-
 import markdownify
 import readabilipy.simple_json
-from readabilipy.simple_json import (
-    extract_text_blocks_as_plain_text,
-    have_node,
-    plain_content,
-)
-from readabilipy.utils import chdir
 from mcp.shared.exceptions import McpError
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
@@ -30,61 +19,12 @@ from mcp.types import (
 from pydantic import BaseModel, Field, AnyUrl
 
 
-def _readability_input_json(html: str) -> dict | None:
-    """Run Readability.js over ``html`` and return its parsed JSON output.
-
-    Race-free replacement for the ``use_readability=True`` branch of
-    ``readabilipy.simple_json.simple_json_from_html_string``: that code
-    hardcodes ``<tempdir>/full.html`` and ``<tempdir>/article.json``, so
-    concurrent extractions (the subagents harness runs one fetch server
-    process per tool call) overwrite each other's files and Readability
-    parses the *other* page -- returning one site's content for another
-    site's URL. Unique per-call files fix the race.
-    """
-    jsdir = os.path.join(os.path.dirname(readabilipy.simple_json.__file__), "javascript")
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".html", delete=False) as html_file:
-        html_file.write(html)
-        html_path = html_file.name
-    article_json_path = f"{html_path}.article.json"
-    try:
-        with chdir(jsdir):
-            subprocess.check_call(["node", "ExtractArticle.js", "-i", html_path, "-o", article_json_path])
-        with open(article_json_path) as f:
-            return json.loads(f.read())
-    finally:
-        for path in (html_path, article_json_path):
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
-
-
-def _article_json(input_json: dict | None) -> dict:
-    """Assemble readabilipy's article dict from Readability's JSON output."""
-    article: dict[str, str | None] = {
-        "title": None,
-        "byline": None,
-        "date": None,
-        "content": None,
-        "plain_content": None,
-        "plain_text": None,
-    }
-    if not input_json:
-        return article
-    for field in ("title", "byline", "date"):
-        value = input_json.get(field)
-        if value:
-            article[field] = value
-    content = input_json.get("content")
-    if content:
-        article["content"] = content
-        article["plain_content"] = plain_content(content, False, False)
-        article["plain_text"] = extract_text_blocks_as_plain_text(article["plain_content"])
-    return article
-
-
 def extract_content_from_html(html: str) -> str:
     """Extract and convert HTML content to Markdown format.
+
+    NOTE: requires readabilipy>=0.3.0 -- <=0.2.0 hardcodes <tmp>/full.html
+    and <tmp>/article.json for the Readability.js subprocess and races under
+    concurrent extractions (one page's content returned for another's URL).
 
     Args:
         html: Raw HTML content to process
@@ -92,11 +32,9 @@ def extract_content_from_html(html: str) -> str:
     Returns:
         Simplified markdown version of the content
     """
-    if have_node():
-        ret = _article_json(_readability_input_json(html))
-    else:
-        # pure-Python path (no temp files, race-free by itself)
-        ret = readabilipy.simple_json.simple_json_from_html_string(html, use_readability=False)
+    ret = readabilipy.simple_json.simple_json_from_html_string(
+        html, use_readability=True
+    )
     if not ret["content"]:
         return "<error>Page failed to be simplified from HTML</error>"
     content = markdownify.markdownify(
