@@ -1,6 +1,7 @@
 from asyncio import CancelledError
 import asyncio
 import json
+import yaml
 import os
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -62,21 +63,11 @@ def _log_print(label: str, text: str) -> None:
     console.print(f"{escape(label)}: {escape(text)}")
 
 
-def _truncate(text: str, limit: int = 2000) -> str:
-    """Clip text for log output, noting how much was dropped."""
-    is_truncated = len(text) > limit
-    if is_truncated:
-        dropped = len(text) - limit
-        return f"{text[:limit]}... [truncated {dropped} chars]"
-    return text
-
-
-def _json_text(value: Any) -> str:
-    """Best-effort JSON rendering for log output (never raises)."""
+def _yamlify(value: Any) -> str:
     try:
-        return json.dumps(value, default=str)
+        return yaml.dump(value)
     except Exception as error:  # noqa: BLE001 - logging must never break the call
-        return f"<json.dumps failed: {error!r}>"
+        return f"<yaml.dump failed: {error!r}>"
 
 
 async def structured_content_as_text_interceptor(
@@ -97,20 +88,23 @@ async def structured_content_as_text_interceptor(
     So synthesize a text block (JSON dump of structuredContent, or a minimal
     placeholder when there is nothing at all) for the model to see.
     """
+    # FYI subagent log will race with multiple subagents at the same time so just heads up
+    # this logging is temporary, not long-term and not for concurrent testing
+    # I still want pretty, readable logs so the entires can span multiple lines and will look great with one agent
     console.rule(f"[bold]tool_interceptor[/bold] -> {request.name}")
     _log_print("server", request.server_name)
-    _log_print("args", _truncate(_json_text(request.args)))
+    _log_print("args", _yamlify(request.args))
 
     result = await handler(request)
 
     if not isinstance(result, CallToolResult):
         _log_print("handler result type", f"{type(result).__name__} (not a CallToolResult) -> passing through untouched")
-        _log_print("handler result repr", _truncate(repr(result)))
+        _log_print("handler result repr", repr(result))
         return result  # ToolMessage/Command results carry their own content
 
     is_error = result.isError
-    content_repr = _truncate(repr(result.content))
-    structured_content_json = _truncate(_json_text(result.structuredContent))
+    content_repr = repr(result.content)
+    structured_content_json = _yamlify(result.structuredContent)
     _log_print("handler result isError", str(is_error))
     _log_print("handler result content", content_repr)
     _log_print("handler result structuredContent", structured_content_json)
@@ -123,7 +117,7 @@ async def structured_content_as_text_interceptor(
     else:
         synthesized_text = f"(tool '{request.name}' returned no content)"
 
-    _log_print("decision synthesized_text", _truncate(synthesized_text))
+    _log_print("decision synthesized_text", synthesized_text)
     result.content = [TextContent(type="text", text=synthesized_text)]
     return result
 
