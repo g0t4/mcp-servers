@@ -290,9 +290,13 @@ async def delegate_tool(
             with open(trace_file, "a") as f:
                 f.write(json.dumps(event, default=str) + "\n")
 
-        # quick hack to get messages by providing thread_id to in memory store
-        #   just for duration of a single request
-        config: RunnableConfig = {"recursion_limit": r_limit, "configurable": {"thread_id": None}}
+        # Each run gets its own checkpoint thread. The InMemorySaver checkpointer
+        # is shared across every delegate call in this process, and thread_id=None
+        # collapses them onto ONE thread: a failed run's half-written history
+        # (e.g. a tool message the model server rejected) would poison every
+        # later delegate call until the server restarts. trace_id is already
+        # unique per run, so it doubles as the thread key (aget_state reads it back).
+        config: RunnableConfig = {"recursion_limit": r_limit, "configurable": {"thread_id": trace_id}}
 
         # Use HumanMessage objects for proper LangChain integration
         user_prompt = description + """\n\n## APPROACH
@@ -448,6 +452,9 @@ async def delegate_tool(
 
         # Return the accumulated AI response, or fall back to the last message content
         response_content = last_ai_content if last_ai_content else (last_message.content if last_message else "")
+        # Drop this run's checkpoint thread so the shared InMemorySaver doesn't
+        # grow without bound across delegate calls.
+        await agent.checkpointer.adelete_thread(trace_id)
         return [TextContent(type="text", text=response_content)]
 
     if background:
