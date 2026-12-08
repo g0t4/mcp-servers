@@ -28,9 +28,10 @@ from langchain.tools import tool
 from langchain_llama_server import ChatLlamaServer
 from langchain_openai_compatible import ChatOpenAICompatible
 from langgraph.checkpoint.memory import InMemorySaver
-from mcp.types import TextContent, Tool
+from mcp.types import CallToolResult, TextContent, Tool
 from deepagents.backends import LocalShellBackend
 from langchain_mcp_adapters.client import MultiServerMCPClient
+from langchain_mcp_adapters.interceptors import MCPToolCallRequest, MCPToolCallResult
 
 DELEGATE_TOOL_NAME = "delegate"
 DELEGATE_STATUS_TOOL_NAME = "delegate_status"
@@ -53,6 +54,37 @@ RECURSION_LIMIT_DESC = ("LangChain's max messages for the subagent before stoppi
 # test with low values (e.g. trigger=600, keep=200 tokens).
 DEFAULT_SUMMARIZATION_TRIGGER_TOKENS = 160_000
 DEFAULT_SUMMARIZATION_KEEP_TOKENS = 24_000
+
+
+async def structured_content_as_text_interceptor(
+    request: MCPToolCallRequest,
+    handler: Callable[[MCPToolCallRequest], Awaitable[MCPToolCallResult]],
+) -> MCPToolCallResult:
+    """Ensure every tool result gives the model text it can actually see.
+
+    Some MCP servers (e.g. mcp-server-commands) return content=[] and put
+    everything into structuredContent. Two problems follow:
+
+    1. ToolMessage(content=[]) serializes to "content": [], which llama-server
+       rejects with 400 "message content must be a string or a sequence of
+       parts" -- failing the subagent mid-run.
+    2. structuredContent reaches the model only as a tool *artifact*, never in
+       the prompt, so the subagent would be blind to the actual output.
+
+    So synthesize a text block (JSON dump of structuredContent, or a minimal
+    placeholder when there is nothing at all) for the model to see.
+    """
+    result = await handler(request)
+    if not isinstance(result, CallToolResult):
+        return result  # ToolMessage/Command results carry their own content
+    if result.content:
+        return result
+    if result.structuredContent is not None:
+        synthesized_text = json.dumps(result.structuredContent, default=str)
+    else:
+        synthesized_text = f"(tool '{request.name}' returned no content)"
+    result.content = [TextContent(type="text", text=synthesized_text)]
+    return result
 
 DELEGATE_TOOL = Tool(name=DELEGATE_TOOL_NAME,
                      description="Delegate to a subagent to perform relevent tasks and summarize findings.",
@@ -175,7 +207,10 @@ async def setup_agent():
                 "subagents.perception_server",
             ]
         }
-    })
+    }, 
+    # TODO! verify this tool interceptor is necessary
+    # ask qwen to remove this interceptor, reproduce the nil result error and then add it back if justified
+    tool_interceptors=[structured_content_as_text_interceptor])
     mcp_tools = await client.get_tools()
     # console.print("mcp_tools", mcp_tools)
     tools = mcp_tools + [update_my_status_tool]  # PRN extend beyond just MCP
