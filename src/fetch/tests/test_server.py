@@ -55,6 +55,38 @@ class TestExtractContentFromHtml:
         result = extract_content_from_html(html)
         assert "<error>" in result
 
+    def test_concurrent_extractions_do_not_mix_content(self):
+        """Regression: readabilipy 0.2.0 hardcodes <tmp>/full.html + article.json,
+        so concurrent extractions overwrite each other's files and one page's
+        content can be returned for another page's HTML. Extraction must use
+        unique per-call temp files."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        def page(marker: str) -> str:
+            return f"""
+            <html>
+            <head><title>{marker} title</title></head>
+            <body>
+                <article>
+                    <h1>{marker} headline</h1>
+                    <p>The unique marker for this page is {marker}alpha {marker}beta {marker}gamma.</p>
+                </article>
+            </body>
+            </html>
+            """
+
+        markers = ["zebra", "mango", "quokka", "walrus"]
+
+        with ThreadPoolExecutor(max_workers=len(markers)) as pool:
+            results = list(pool.map(extract_content_from_html, [page(m) for m in markers]))
+
+        # each result must contain its own marker and none of the others
+        for marker, result in zip(markers, results):
+            other_markers = [m for m in markers if m != marker]
+            assert marker in result
+            for other in other_markers:
+                assert other not in result, f"{marker} result leaked {other} content: {result!r}"
+
 
 
 class TestFetchUrl:
