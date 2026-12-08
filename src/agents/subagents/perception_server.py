@@ -17,6 +17,10 @@ from mcp.server.fastmcp.utilities.types import Image
 from subagents.locate.worker import locate_anything_infer
 from subagents.mcp_logging import LogContext
 
+# Shared with subagents.screencap so the two screencap tools can't drift apart
+# on how big a capture is allowed to get.
+from subagents.screencap import TARGET_HEIGHT
+
 _log = LogContext("subagents")
 console = _log.console
 
@@ -53,6 +57,20 @@ async def screencap(description: str = "", include_image: bool = False) -> list[
     if process.returncode != 0:
         raise RuntimeError(
             f"screencapture failed ({process.returncode}): {stderr.decode('utf-8')}"
+        )
+
+    # Downscale Retina (2x) captures to keep image sizes reasonable, same as
+    # subagents.screencap. macOS `sips` is built-in; --resampleHeight targets a
+    # height while preserving aspect ratio (e.g. 3840x2160 -> 1920x1080).
+    resize = await asyncio.create_subprocess_exec(
+        "sips", "--resampleHeight", str(TARGET_HEIGHT), str(screenshot_path),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, resize_err = await resize.communicate()
+    if resize.returncode != 0:
+        raise RuntimeError(
+            f"sips resize failed ({resize.returncode}): {resize_err.decode('utf-8')}"
         )
 
     path_text = f"Screenshot saved to: {screenshot_path}"
