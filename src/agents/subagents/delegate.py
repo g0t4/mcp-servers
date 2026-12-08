@@ -25,6 +25,7 @@ from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langchain.tools import tool
 from langchain_llama_server import ChatLlamaServer
+from langchain_openai_compatible import ChatOpenAICompatible
 from langgraph.checkpoint.memory import InMemorySaver
 from mcp.types import TextContent, Tool
 from deepagents.backends import LocalShellBackend
@@ -171,7 +172,8 @@ async def setup_agent():
     # console.print("mcp_tools", mcp_tools)
     tools = mcp_tools + [update_my_status_tool]  # PRN extend beyond just MCP
 
-    model = ChatLlamaServer(base_url="http://paxy.lan:8014/v1", api_key="foo", model="")
+    # build21:8017 (inkling-2-mini, fast and good at this stuff)
+    model = ChatOpenAICompatible(base_url="http://build21.lan:8017/v1", api_key="foo", model="")
     agent = create_agent(
         model,
         checkpointer=InMemorySaver(),
