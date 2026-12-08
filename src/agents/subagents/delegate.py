@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from langchain.agents import create_agent
 from langchain.agents.middleware import SummarizationMiddleware
 from rich.panel import Panel
+from rich.markup import escape
 from typing import Callable, Awaitable, Any
 
 from subagents.mcp_logging import LogContext
@@ -56,6 +57,28 @@ DEFAULT_SUMMARIZATION_TRIGGER_TOKENS = 160_000
 DEFAULT_SUMMARIZATION_KEEP_TOKENS = 24_000
 
 
+def _log_print(label: str, text: str) -> None:
+    """Print one labeled log line, escaping dynamic text so rich leaves it alone."""
+    console.print(f"{escape(label)}: {escape(text)}")
+
+
+def _truncate(text: str, limit: int = 2000) -> str:
+    """Clip text for log output, noting how much was dropped."""
+    is_truncated = len(text) > limit
+    if is_truncated:
+        dropped = len(text) - limit
+        return f"{text[:limit]}... [truncated {dropped} chars]"
+    return text
+
+
+def _json_text(value: Any) -> str:
+    """Best-effort JSON rendering for log output (never raises)."""
+    try:
+        return json.dumps(value, default=str)
+    except Exception as error:  # noqa: BLE001 - logging must never break the call
+        return f"<json.dumps failed: {error!r}>"
+
+
 async def structured_content_as_text_interceptor(
     request: MCPToolCallRequest,
     handler: Callable[[MCPToolCallRequest], Awaitable[MCPToolCallResult]],
@@ -74,15 +97,33 @@ async def structured_content_as_text_interceptor(
     So synthesize a text block (JSON dump of structuredContent, or a minimal
     placeholder when there is nothing at all) for the model to see.
     """
+    console.rule(f"[bold]tool_interceptor[/bold] -> {request.name}")
+    _log_print("server", request.server_name)
+    _log_print("args", _truncate(_json_text(request.args)))
+
     result = await handler(request)
+
     if not isinstance(result, CallToolResult):
+        _log_print("handler result type", f"{type(result).__name__} (not a CallToolResult) -> passing through untouched")
+        _log_print("handler result repr", _truncate(repr(result)))
         return result  # ToolMessage/Command results carry their own content
+
+    is_error = result.isError
+    content_repr = _truncate(repr(result.content))
+    structured_content_json = _truncate(_json_text(result.structuredContent))
+    _log_print("handler result isError", str(is_error))
+    _log_print("handler result content", content_repr)
+    _log_print("handler result structuredContent", structured_content_json)
+
     if result.content:
+        _log_print("decision", "keep handler result -- content already present, nothing synthesized")
         return result
     if result.structuredContent is not None:
         synthesized_text = json.dumps(result.structuredContent, default=str)
     else:
         synthesized_text = f"(tool '{request.name}' returned no content)"
+
+    _log_print("decision synthesized_text", _truncate(synthesized_text))
     result.content = [TextContent(type="text", text=synthesized_text)]
     return result
 
