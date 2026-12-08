@@ -76,10 +76,7 @@ async def screencap(description: str = "", include_image: bool = False) -> list[
     size = png_size(screenshot_path)
     path_text = f"Screenshot saved to: {screenshot_path} ({size.width}x{size.height} px)"
     if not include_image:
-        return [
-            path_text,
-            "Image not included (include_image=false). Call again with include_image=true to see it.",
-        ]
+        return [path_text]
 
     return [path_text, Image(path=screenshot_path)]
 

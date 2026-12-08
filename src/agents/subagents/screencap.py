@@ -126,26 +126,19 @@ async def screencap(server: Server, arguments: dict) -> list[TextContent | Image
             ),
         ]
 
-        if not include_image:
-            contents.append(
-                TextContent(
-                    type="text",
-                    text="Image not included (include_image=false). Call again with include_image=true to see it.",
-                )
-            )
-            return contents
-
         # Opt-in: also return the actual image bytes so a multimodal model in the
         # loop can "see" the screenshot, not just read the path. Base64-encode
         # the PNG and tag it with the mime type.
-        png_bytes = screenshot_path.read_bytes()
-        contents.append(
-            ImageContent(
-                type="image",
-                data=base64.b64encode(png_bytes).decode("ascii"),
-                mimeType="image/png",
+        if include_image:
+            png_bytes = screenshot_path.read_bytes()
+            contents.append(
+                ImageContent(
+                    type="image",
+                    data=base64.b64encode(png_bytes).decode("ascii"),
+                    mimeType="image/png",
+                )
             )
-        )
+
         return contents
     except Exception as e:
         # Clean up the temp file if it was created but capture failed
