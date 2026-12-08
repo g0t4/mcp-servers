@@ -13,12 +13,18 @@ SCREENCAP_TOOL_NAME = "screencap"
 # (1920x1080) by targeting a height of 1080 while preserving aspect ratio.
 TARGET_HEIGHT = 1080
 
+# Name of the inputSchema boolean that opts in to receiving the image bytes.
+INCLUDE_IMAGE_ARG = "include_image"
+
 SCREENCAP_TOOL = Tool(
     name=SCREENCAP_TOOL_NAME,
     description=(
         "Take a screenshot of the primary screen using macOS screencapture command. "
-        "Returns the saved screenshot path AND the image itself (as an image content "
-        "block) so a vision-capable model can see the screen."
+        "Always returns the saved screenshot path (plus its size) as text. "
+        "By default the image itself is NOT returned, so you can capture the screen "
+        "without spending context on it (e.g. to hand the path to another tool). "
+        "Pass include_image=true when you actually need to look at the screenshot "
+        "and the image is returned as an image content block."
     ),
     inputSchema={
         "type": "object",
@@ -26,7 +32,16 @@ SCREENCAP_TOOL = Tool(
             "description": {
                 "type": "string",
                 "description": "Optional description of the screenshot purpose"
-            }
+            },
+            INCLUDE_IMAGE_ARG: {
+                "type": "boolean",
+                "description": (
+                    "Set to true to also return the screenshot as an image content "
+                    "block so you can see it. Default false returns only the file "
+                    "path as text, which keeps the image out of your context."
+                ),
+                "default": False,
+            },
         },
         "required": [],
     },
@@ -51,8 +66,15 @@ def _png_size(path: Path):
     return Size(width, height)
 
 
-async def screencap(server: Server, arguments: dict) -> list[TextContent]:
-    """Take a screenshot of the primary screen and return the path to the file."""
+async def screencap(server: Server, arguments: dict) -> list[TextContent | ImageContent]:
+    """Take a screenshot of the primary screen and return the path to the file.
+
+    The image bytes are only included when ``include_image`` is true, so callers
+    (e.g. a model) can capture the screen without paying the context cost of an
+    image it does not need to see.
+    """
+    # pydantic-free plain dict from MCP; treat any truthy value as an opt-in
+    include_image = bool(arguments.get(INCLUDE_IMAGE_ARG, False))
     # Create a temporary directory for the screenshots
     temp_dir = Path(tempfile.gettempdir()) / "mcp_screencaps"
     temp_dir.mkdir(parents=True, exist_ok=True)
@@ -94,21 +116,37 @@ async def screencap(server: Server, arguments: dict) -> list[TextContent]:
         if resize.returncode != 0:
             raise Exception(f"sips resize failed with return code {resize.returncode}: {resize_err.decode('utf-8')}")
 
-        # Return both the path (for reference) and the actual image bytes so a
-        # multimodal model in the loop can "see" the screenshot, not just read
-        # the path. Base64-encode the PNG and tag it with the mime type.
+        # Always report the path + dimensions so the caller can reference the
+        # file (or hand it to another tool) without the image entering context.
+        png_size = _png_size(screenshot_path)
+        contents: list[TextContent | ImageContent] = [
+            TextContent(
+                type="text",
+                text=f"Screenshot saved to: {screenshot_path} ({png_size.width}x{png_size.height} px)",
+            ),
+        ]
+
+        if not include_image:
+            contents.append(
+                TextContent(
+                    type="text",
+                    text="Image not included (include_image=false). Call again with include_image=true to see it.",
+                )
+            )
+            return contents
+
+        # Opt-in: also return the actual image bytes so a multimodal model in the
+        # loop can "see" the screenshot, not just read the path. Base64-encode
+        # the PNG and tag it with the mime type.
         png_bytes = screenshot_path.read_bytes()
-        size = _png_size(screenshot_path)
-        width = size.width
-        height = size.height
-        return [
-            TextContent(type="text", text=f"Screenshot saved to: {screenshot_path} ({width}x{height} px)"),
+        contents.append(
             ImageContent(
                 type="image",
                 data=base64.b64encode(png_bytes).decode("ascii"),
                 mimeType="image/png",
-            ),
-        ]
+            )
+        )
+        return contents
     except Exception as e:
         # Clean up the temp file if it was created but capture failed
         if screenshot_path.exists():

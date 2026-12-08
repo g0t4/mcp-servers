@@ -18,7 +18,9 @@ NOTIFY_INITIALIZED = '{"jsonrpc":"2.0","method":"notifications/initialized"}'
 
 REQUEST_CALL_SCREENCAP = (
     '{ "jsonrpc": "2.0", "id": 2, "method":"tools/call","params":'
-    '{"name":"screencap", "arguments": {"description": "test screenshot"}}}'
+    # include_image is opt-in (default false), and this script renders the image,
+    # so it has to ask for it explicitly.
+    '{"name":"screencap", "arguments": {"description": "test screenshot", "include_image": true}}'
 )
 
 SUBAGENTS_DIR = Path.home() / "repos/github/g0t4/mcp-servers/src/agents"
