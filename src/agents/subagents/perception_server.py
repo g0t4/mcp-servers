@@ -24,13 +24,18 @@ DEBUGGING = False
 
 mcp = FastMCP("perception")
 
-@mcp.tool()
-async def screencap(description: str = "") -> Image:
+@mcp.tool(structured_output=False)
+async def screencap(description: str = "", include_image: bool = False) -> list[Image | str]:
     """Take a screenshot of the primary screen (macOS `screencapture`).
 
-    Returns the screenshot as an image so a vision-capable model can see it.
+    Always returns the saved screenshot path as text. The image itself is only
+    returned when `include_image` is true, so a caller can capture the screen
+    without spending context on pixels it does not need to see.
     `description` is an optional note about the screenshot's purpose.
     """
+    # structured_output=False above: this returns MCP content blocks (text
+    # and/or an image), not a pydantic-serializable object. Without it FastMCP
+    # tries to build an output schema from the annotation and chokes on `Image`.
     temp_dir = Path(tempfile.gettempdir()) / "mcp_screencaps"
     temp_dir.mkdir(parents=True, exist_ok=True)
     timestamp = int(time.time() * 1000)
@@ -49,7 +54,15 @@ async def screencap(description: str = "") -> Image:
         raise RuntimeError(
             f"screencapture failed ({process.returncode}): {stderr.decode('utf-8')}"
         )
-    return Image(path=screenshot_path)
+
+    path_text = f"Screenshot saved to: {screenshot_path}"
+    if not include_image:
+        return [
+            path_text,
+            "Image not included (include_image=false). Call again with include_image=true to see it.",
+        ]
+
+    return [path_text, Image(path=screenshot_path)]
 
 
 @mcp.tool()
